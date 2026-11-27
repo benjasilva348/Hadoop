@@ -1,0 +1,15 @@
+# ---------------------------------------------------------------------------
+# Examen Final Big Data - ajuste de infraestructura sobre el docker-compose.yml
+# oficial del curso. Docker Compose combina este archivo automaticamente.
+#
+# Agrega a spark-master dos carpetas del anfitrion (bind mounts):
+#   /app   -> codigo Spark del proyecto (no hace falta docker cp)
+#   /datos -> JSON de resultados, eventos y checkpoint. Al estar en el disco
+#             de la instancia EC2, NO se pierden al detener Spark ni al
+#             recrear el contenedor.
+# ---------------------------------------------------------------------------
+services:
+  spark-master:
+    volumes:
+      - ./Examen_Final_BigData/spark:/app
+      - ./Examen_Final_BigData/datos:/datos

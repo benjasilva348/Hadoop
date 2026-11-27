@@ -1,0 +1,5 @@
+# Bibliotecas del anfitrion (entorno virtual). Spark corre en el contenedor.
+requests>=2.31
+kafka-python>=2.0.2
+gspread>=6.0
+google-auth>=2.20
