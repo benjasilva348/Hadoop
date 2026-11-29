@@ -8,7 +8,9 @@
 | Benjamín Silva |
 | Emilio Fernández |
 
-**Dashboard Looker Studio (público):** `PEGAR_AQUI_URL_PUBLICA_DEL_DASHBOARD`
+**Repositorio:** https://github.com/benjasilva348/Hadoop
+
+**Dashboard Looker Studio (público):** https://lookerstudio.google.com/reporting/7d9fb78d-143b-40ef-b366-92f2c9ac6596
 
 **Informe técnico (PDF):** [docs/informe_tecnico.pdf](docs/informe_tecnico.pdf)
 
@@ -114,14 +116,36 @@ export SHEET_ID="..."             # TERMINAL 3
 
 ## 8. Verificación
 
-| Comprobación | Spark (consola) | JSON | Google Sheets | Looker |
-|---|---|---|---|---|
-| Temperatura promedio (°C) | | | | |
-| % ciudades en alerta | | | | |
-| Ciudades analizadas | | | | |
-| Fecha de corte | | | | |
+Corte verificado: **28-11-2026 20:40:01 (lote Spark 12)**.
 
-Las evidencias (capturas) están en [evidencias/](evidencias/).
+| Comprobación | Spark (consola) | resumen.json | Google Sheets | Looker |
+|---|---|---|---|---|
+| Temperatura promedio (°C) | 19,89 | 19.89 | 19,89 | 19,89 |
+| % ciudades en alerta | 6,25 | 6.25 | 6,25 | 6,25 |
+| Ciudades analizadas | 16 | 16 | 16 | 16 |
+
+Otras verificaciones:
+- **Deduplicación:** 240 registros acumulados se reducen a 16 ciudades.
+- **Persistencia:** el mismo `resumen` (287 bytes) antes y después de `docker restart spark-master`.
+- **Recálculo:** el modo batch dio los mismos valores que el último micro-lote.
+- **Kafka:** offsets finales por partición 6 / 18 / 8 en la prueba inicial de 32 mensajes.
+
+Las evidencias (capturas) están en [evidencias/](evidencias/):
+
+| Archivo | Muestra |
+|---|---|
+| `02_docker_ps.png` | Contenedores activos y volúmenes `/app` y `/datos` |
+| `03_topico.png` | Tópico `clima_chile`: 3 particiones, replicación 1 |
+| `04_productor.png` | Productor publicando con partición y offset |
+| `05_spark_indicadores.png` | Micro-lote de Spark con los indicadores |
+| `06_kafka_offsets.png` | Offsets por partición y mensajes en Kafka |
+| `07_json_contenedor.png` | JSON dentro del contenedor y extracción con `docker cp` |
+| `08_persistencia.png` | JSON antes y después de reiniciar `spark-master` |
+| `09_automatizacion.png` | Subidas automáticas a Google Sheets |
+| `10_sheets.png` | Pestaña `resumen` en Google Sheets |
+| `11_looker.png` | Dashboard publicado |
+| `12_recalculo_batch.png` | Recálculo batch con resultados idénticos |
+| `etapa6_tres_terminales.png` | Spark, productor y automatización corriendo a la vez |
 
 ## 9. Seguridad
 
