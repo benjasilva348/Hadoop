@@ -1,0 +1,12 @@
+# Nunca subir credenciales
+credenciales/
+*service_account*.json
+*.pem
+.env
+# Entorno virtual y cache
+venv/
+.venv/
+__pycache__/
+# Datos de trabajo del volumen (los ejemplos van en resultados_ejemplo/)
+datos/*
+!datos/.gitkeep
