@@ -116,7 +116,7 @@ export SHEET_ID="..."             # TERMINAL 3
 
 ## 8. Verificación
 
-Corte verificado: **28-11-2026 20:40:01 (lote Spark 12)**.
+Último corte del 28-11-2026: `resumen.json` es el lote 12 (20:41:01). La última subida automática a Sheets y Looker fue el lote 11 (20:40:01), justo antes de detener la automatización. Los valores son idénticos porque los ciclos cayeron en la misma actualización de la API.
 
 | Comprobación | Spark (consola) | resumen.json | Google Sheets | Looker |
 |---|---|---|---|---|
