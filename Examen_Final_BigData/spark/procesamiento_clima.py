@@ -1,35 +1,13 @@
-"""
-Procesamiento Spark - Clima de capitales regionales de Chile
-============================================================
-
-Se ejecuta DENTRO del contenedor `spark-master` (Spark 2.4.0, Scala 2.11, Java 8).
-
-Dos modos:
-
-  --modo streaming  (por defecto)
-      Spark Structured Streaming lee el topico Kafka `clima_chile`, interpreta el JSON
-      con un esquema explicito y, en cada micro-lote (foreachBatch):
-        1. limpia registros inconsistentes,
-        2. agrega los registros validos a /datos/eventos (JSON, capa "cruda limpia"),
-        3. recalcula los indicadores sobre TODAS las observaciones guardadas,
-           quedandose con la observacion MAS RECIENTE de cada ciudad (sin duplicados),
-        4. escribe los resultados en /datos/indicadores/ (JSON).
-
-  --modo batch
-      Recalcula los mismos indicadores una sola vez a partir de /datos/eventos
-      (corte analitico, util para verificar sin Kafka).
-
-/datos es un volumen (bind mount) definido en docker-compose.override.yml, por lo que
-los JSON SIGUEN EXISTIENDO al detener Spark, e incluso si el contenedor se recrea.
-
-Indicadores (calculados aqui, en Spark):
-  I1. Temperatura promedio nacional (C): promedio de la temperatura de la ultima
-      observacion de cada ciudad.
-  I2. Porcentaje de ciudades en alerta climatica (%): ciudades con al menos una
-      condicion de riesgo / ciudades analizadas x 100.
-      Condiciones: calor (sensacion termica >= 30 C), frio (temperatura <= 5 C),
-      viento (rafagas >= 50 km/h), lluvia (precipitacion >= 1 mm en 15 min).
-"""
+# Procesamiento con Spark del clima de las capitales regionales.
+# Corre dentro del contenedor spark-master (Spark 2.4).
+#
+# streaming (por defecto): lee el topico clima_chile y en cada micro-lote limpia los
+#   datos, los guarda en /datos/eventos y recalcula los indicadores.
+# batch: recalcula los indicadores una vez desde /datos/eventos, sin Kafka
+#   (lo usamos para comprobar que da lo mismo).
+#
+# I1 = temperatura promedio de las ciudades (ultima medicion de cada una)
+# I2 = % de ciudades con alguna alerta (calor, frio, viento o lluvia)
 
 import os
 import sys
@@ -42,22 +20,21 @@ from pyspark.sql.types import (
 
 BROKER = os.getenv("KAFKA_BOOTSTRAP_SPARK", "kafka:9092")
 TOPICO = os.getenv("KAFKA_TOPIC", "clima_chile")
-# "file://" obliga a usar el disco del contenedor (el volumen /datos) y no HDFS,
-# aunque la imagen tenga configurado fs.defaultFS=hdfs://namenode:8020
+# con file:// escribe en el disco del contenedor; sin eso intenta usar HDFS
 BASE = "file://" + os.getenv("DATOS_DIR", "/datos")
-EVENTOS = BASE + "/eventos"                 # observaciones validas acumuladas (append)
-INDICADORES = BASE + "/indicadores"         # resultados (resumen, por_ciudad, historico)
-CHECKPOINT = BASE + "/checkpoint_clima"     # progreso de la consulta streaming (offsets)
+EVENTOS = BASE + "/eventos"
+INDICADORES = BASE + "/indicadores"
+CHECKPOINT = BASE + "/checkpoint_clima"
 MASTER = os.getenv("SPARK_MASTER_LOCAL", "local[2]")
 TRIGGER = os.getenv("TRIGGER", "30 seconds")
 
-# Umbrales de alerta (justificados en el informe)
-UMBRAL_CALOR = 30.0     # sensacion termica C
-UMBRAL_FRIO = 5.0       # temperatura C
+# umbrales para las alertas
+UMBRAL_CALOR = 30.0     # sensacion termica
+UMBRAL_FRIO = 5.0
 UMBRAL_RAFAGA = 50.0    # km/h
 UMBRAL_LLUVIA = 1.0     # mm
 
-# Esquema EXPLICITO del mensaje que publica el productor
+# esquema del json que manda el productor
 ESQUEMA = StructType([
     StructField("id_ciclo", StringType()),
     StructField("ciudad", StringType()),
@@ -77,7 +54,7 @@ ESQUEMA = StructType([
     StructField("codigo_clima", IntegerType()),
 ])
 
-# Esquema de /datos/eventos = mensaje + metadatos Kafka
+# lo mismo + particion y offset de kafka
 ESQUEMA_EVENTOS = StructType(ESQUEMA.fields + [
     StructField("kafka_particion", IntegerType()),
     StructField("kafka_offset", StringType()),
@@ -96,7 +73,7 @@ def crear_spark(nombre):
 
 
 def limpiar(df):
-    """Tratamiento de inconsistencias: nulos, rangos fisicamente imposibles, textos vacios."""
+    # saca nulos y valores que no tienen sentido
     return (df
             .filter(F.col("ciudad").isNotNull() & (F.trim(F.col("ciudad")) != ""))
             .filter(F.col("hora_observacion").isNotNull())
@@ -109,14 +86,12 @@ def limpiar(df):
 
 
 def calcular_indicadores(spark, eventos, lote):
-    """Recibe TODAS las observaciones validas y devuelve (resumen, por_ciudad)."""
     total_registros = eventos.count()
-    # Marca temporal del corte: se calcula UNA vez en Spark y se reutiliza en todas las salidas
+    # misma hora de corte para todos los archivos
     fecha_corte = spark.sql(
         "SELECT date_format(current_timestamp(), 'yyyy-MM-dd HH:mm:ss') AS f").first()["f"]
 
-    # 1) Deduplicacion: la misma ciudad aparece en cada consulta a la API.
-    #    Nos quedamos con la observacion mas reciente de cada ciudad.
+    # cada ciudad llega muchas veces, nos quedamos con la mas reciente
     ventana = Window.partitionBy("ciudad").orderBy(
         F.col("hora_observacion").desc(), F.col("hora_captura").desc())
     ultimas = (eventos
@@ -124,7 +99,7 @@ def calcular_indicadores(spark, eventos, lote):
                .filter(F.col("rn") == 1)
                .drop("rn"))
 
-    # 2) Clasificacion de alertas por ciudad
+    # alertas por ciudad
     por_ciudad = (ultimas
         .withColumn("alerta_calor", (F.col("sensacion_termica_c") >= UMBRAL_CALOR).cast("int"))
         .withColumn("alerta_frio", (F.col("temperatura_c") <= UMBRAL_FRIO).cast("int"))
@@ -145,10 +120,9 @@ def calcular_indicadores(spark, eventos, lote):
         .orderBy("orden_ns")
         .cache())
 
-    # 3) Indicadores agregados
     resumen = (por_ciudad.agg(
             F.count("ciudad").alias("ciudades_analizadas"),
-            F.round(F.avg("temperatura_c"), 2).alias("temperatura_promedio_c"),                 # I1
+            F.round(F.avg("temperatura_c"), 2).alias("temperatura_promedio_c"),  # I1
             F.round(F.sum("en_alerta") * 100.0 / F.count("ciudad"), 2).alias("porcentaje_ciudades_alerta"),  # I2
             F.sum("en_alerta").alias("ciudades_en_alerta"),
             F.round(F.max("temperatura_c"), 1).alias("temperatura_maxima_c"),
@@ -165,10 +139,10 @@ def calcular_indicadores(spark, eventos, lote):
 
 
 def guardar_resultados(resumen, por_ciudad):
-    # Un unico archivo part-*.json por carpeta (coalesce(1)), facil de extraer y de leer
+    # coalesce(1) para que quede un solo archivo por carpeta
     resumen.coalesce(1).write.mode("overwrite").json(INDICADORES + "/resumen")
     por_ciudad.coalesce(1).write.mode("overwrite").json(INDICADORES + "/por_ciudad")
-    # El historico se ACUMULA: una fila por recalculo -> permite ver la evolucion en Looker
+    # el historico se va acumulando (para el grafico de evolucion)
     resumen.coalesce(1).write.mode("append").json(INDICADORES + "/historico")
 
 
@@ -181,9 +155,8 @@ def mostrar(resumen, por_ciudad):
 
 
 def procesar_lote(df_lote, id_lote):
-    """Se ejecuta por cada micro-lote del streaming (foreachBatch)."""
     spark = df_lote.sql_ctx.sparkSession
-    df_lote.persist()  # evita volver a leer Kafka varias veces dentro del mismo lote
+    df_lote.persist()  # para no leer kafka dos veces
     recibidos = df_lote.count()
     print("\n########## Micro-lote %d | mensajes recibidos desde Kafka: %d ##########"
           % (id_lote, recibidos))
