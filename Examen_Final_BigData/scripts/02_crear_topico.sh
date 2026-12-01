@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Crea el topico con 3 particiones y factor de replicacion 1, y lo describe.
+# crea el topico (3 particiones, replicacion 1)
 set -e
 source "$(dirname "$0")/config.sh"
 $DOCKER exec kafka bash -lc "kafka-topics --bootstrap-server localhost:9092 --create --if-not-exists \

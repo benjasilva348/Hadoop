@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prueba de persistencia: lista los JSON, REINICIA spark-master y vuelve a listarlos.
+# reinicia spark-master y revisa que los json sigan ahi
 source "$(dirname "$0")/config.sh"
 echo "== Antes del reinicio =="; $DOCKER exec spark-master sh -c 'ls -la /datos/indicadores/resumen; cat /datos/indicadores/resumen/part-*.json'
 $DOCKER restart spark-master; sleep 5

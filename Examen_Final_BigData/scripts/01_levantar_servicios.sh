@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Levanta SOLO los servicios que usa el proyecto (ahorra RAM en la t2.large).
-# Aplica docker-compose.override.yml -> recrea spark-master con los volumenes /app y /datos.
+# levanta solo lo que usamos (kafka, zookeeper y spark) para no quedarnos sin ram
 set -e
 source "$(dirname "$0")/config.sh"
 cd "$REPO"

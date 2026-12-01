@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Evidencia Kafka: descripcion del topico, offsets finales por particion y 6 mensajes
-# mostrando particion, offset y clave.
+# muestra el topico, los offsets por particion y algunos mensajes
 source "$(dirname "$0")/config.sh"
 echo "===== TOPICO ====="
 $DOCKER exec kafka bash -lc "kafka-topics --bootstrap-server localhost:9092 --describe --topic $KAFKA_TOPIC"

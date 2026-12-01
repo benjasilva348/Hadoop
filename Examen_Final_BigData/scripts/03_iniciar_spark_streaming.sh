@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# TERMINAL 1: inicia Spark Structured Streaming dentro de spark-master. Ctrl+C para detener.
+# terminal 1: spark streaming (Ctrl+C para parar)
 source "$(dirname "$0")/config.sh"
 $DOCKER exec -it -e KAFKA_TOPIC="$KAFKA_TOPIC" spark-master bash -lc '
 /spark/bin/spark-submit --master "local[2]" \

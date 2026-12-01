@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Crea el entorno virtual Python del anfitrion (una sola vez). No usar sudo.
+# crea el venv con las librerias (solo la primera vez)
 set -e
 source "$(dirname "$0")/config.sh"
 python3 -m venv "$VENV_DIR"
