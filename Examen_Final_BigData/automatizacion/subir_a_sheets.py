@@ -1,25 +1,12 @@
-"""
-Automatizacion: JSON generados por Spark  ->  Google Sheets  ->  Looker Studio
-==============================================================================
-
-Se ejecuta en el ANFITRION (EC2), dentro del entorno virtual. Lee los archivos
-part-*.json que Spark escribe en el volumen persistente y los copia a 3 pestanas
-de una hoja de Google Sheets: resumen, por_ciudad, historico.
-
-NO calcula nada: solo traslada lo que Spark ya calculo.
-
-Modos:
-  python subir_a_sheets.py --una-vez          # sube una vez y termina
-  python subir_a_sheets.py --vigilar 30       # revisa cada 30 s y sube solo si Spark genero
-                                              # resultados nuevos (automatizacion)
-
-Configuracion (variables de entorno, NUNCA en el repositorio):
-  GOOGLE_CREDENCIALES  ruta al JSON de la cuenta de servicio
-                       (por defecto ~/credenciales/service_account.json)
-  SHEET_ID             ID de la hoja (lo que va entre /d/ y /edit en la URL)
-  DATOS_HOST           carpeta de indicadores en el anfitrion
-                       (por defecto ../datos/indicadores relativo a este script)
-"""
+# Sube a Google Sheets los JSON que genera Spark (resumen, por_ciudad, historico).
+# No calcula nada, solo copia lo que ya calculo Spark. Corre en la instancia EC2.
+#
+# uso:
+#   python subir_a_sheets.py --una-vez
+#   python subir_a_sheets.py --vigilar 30    (revisa cada 30 s y sube si hay datos nuevos)
+#
+# necesita SHEET_ID y la llave de la cuenta de servicio en ~/credenciales/
+# (la llave no va en el repo)
 
 import argparse
 import glob
@@ -41,7 +28,7 @@ PESTANAS = ["resumen", "por_ciudad", "historico"]
 
 
 def leer_json_spark(carpeta):
-    """Lee todos los part-*.json de una carpeta de salida de Spark (un objeto JSON por linea)."""
+    # spark deja un objeto json por linea
     filas = []
     for archivo in sorted(glob.glob(os.path.join(carpeta, "part-*.json"))):
         with open(archivo, encoding="utf-8") as f:
@@ -53,7 +40,7 @@ def leer_json_spark(carpeta):
 
 
 def a_tabla(filas):
-    """Convierte una lista de diccionarios en [encabezados] + filas (columnas en orden estable)."""
+    # lista de dicts -> encabezados + filas
     if not filas:
         return []
     columnas = list(filas[0].keys())
@@ -68,7 +55,7 @@ def a_tabla(filas):
 
 
 def marca_resultados():
-    """Huella de la ultima escritura de Spark (fecha de modificacion de los _SUCCESS)."""
+    # fecha de los _SUCCESS, sirve para saber si spark escribio algo nuevo
     marcas = []
     for p in PESTANAS:
         exito = os.path.join(DATOS, p, "_SUCCESS")
@@ -98,7 +85,7 @@ def subir(libro):
             continue
         hoja = obtener_hoja(libro, nombre)
         hoja.clear()
-        # RAW: los numeros se guardan como numeros (sin depender de la coma decimal regional)
+        # RAW para que los numeros no se conviertan a texto
         hoja.update(values=tabla, range_name="A1", value_input_option="RAW")
         print("  %-11s %3d filas subidas" % (nombre, len(tabla) - 1))
     print("Subida completa:", datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
@@ -135,7 +122,7 @@ def main():
                 try:
                     if subir(libro):
                         ultima = actual
-                except Exception as error:  # p. ej. Spark reescribiendo el archivo en ese instante
+                except Exception as error:  # a veces spark esta escribiendo justo en ese momento
                     print("  Error al subir (se reintenta en el proximo ciclo):", error)
             time.sleep(args.vigilar)
     except KeyboardInterrupt:
