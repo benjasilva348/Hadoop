@@ -1,26 +1,12 @@
-"""
-Productor Kafka - Clima de las capitales regionales de Chile (API Open-Meteo)
-=============================================================================
-
-Que hace:
-  1. Consulta la API publica Open-Meteo (sin clave) para las 16 capitales
-     regionales de Chile, en UNA sola peticion HTTP por ciclo.
-  2. Transforma cada ciudad en un mensaje JSON independiente.
-  3. Publica cada mensaje en el topico Kafka `clima_chile`, usando el nombre de
-     la ciudad como CLAVE (asi una misma ciudad siempre cae en la misma particion).
-  4. Repite la consulta cada N segundos (consultas periodicas = nuevas observaciones).
-
-Se ejecuta en el ANFITRION (la instancia Ubuntu de EC2), dentro del entorno virtual.
-
-Uso:
-  python productor_clima.py                 # ciclos infinitos cada 60 s (Ctrl+C para detener)
-  python productor_clima.py --ciclos 3      # solo 3 ciclos
-  python productor_clima.py --intervalo 30  # cada 30 s
-
-Variables de entorno opcionales:
-  KAFKA_BOOTSTRAP_HOST  (por defecto localhost:9092; alternativa 172.27.1.16:9092)
-  KAFKA_TOPIC           (por defecto clima_chile)
-"""
+# Productor Kafka: consulta Open-Meteo para las 16 capitales regionales y manda
+# cada ciudad como un mensaje al topico clima_chile (la clave es la ciudad).
+# Corre en la instancia EC2, no en un contenedor.
+#
+# uso:
+#   python productor_clima.py                  (cada 60 s, Ctrl+C para parar)
+#   python productor_clima.py --ciclos 3 --intervalo 30
+#
+# si no conecta con localhost:9092 se puede cambiar con KAFKA_BOOTSTRAP_HOST
 
 import argparse
 import json
@@ -36,20 +22,20 @@ URL_API = "https://api.open-meteo.com/v1/forecast"
 BROKER = os.getenv("KAFKA_BOOTSTRAP_HOST", "localhost:9092")
 TOPICO = os.getenv("KAFKA_TOPIC", "clima_chile")
 
-# Variables que pedimos a la API (condiciones actuales, datos cada 15 minutos)
+# variables que pedimos a la api
 VARIABLES = [
-    "temperature_2m",        # temperatura del aire (grados C)
-    "apparent_temperature",  # sensacion termica (grados C)
-    "relative_humidity_2m",  # humedad relativa (%)
-    "precipitation",         # precipitacion (mm)
-    "wind_speed_10m",        # viento medio (km/h)
-    "wind_gusts_10m",        # rafagas (km/h)
-    "weather_code",          # codigo WMO del estado del tiempo
+    "temperature_2m",
+    "apparent_temperature",  # sensacion termica
+    "relative_humidity_2m",
+    "precipitation",
+    "wind_speed_10m",
+    "wind_gusts_10m",        # rafagas
+    "weather_code",
 ]
 
-# 16 capitales regionales, ordenadas de norte a sur (orden_ns sirve para los graficos)
+# capitales regionales de norte a sur
 CIUDADES = [
-    # (ciudad, region, zona, latitud, longitud)
+    # ciudad, region, zona, lat, lon
     ("Arica", "Arica y Parinacota", "Norte", -18.4783, -70.3126),
     ("Iquique", "Tarapaca", "Norte", -20.2307, -70.1357),
     ("Antofagasta", "Antofagasta", "Norte", -23.6509, -70.3975),
@@ -70,7 +56,7 @@ CIUDADES = [
 
 
 def consultar_api():
-    """Hace UNA peticion con todas las coordenadas. Devuelve una lista (una entrada por ciudad)."""
+    # una sola peticion con todas las coordenadas
     parametros = {
         "latitude": ",".join(str(c[3]) for c in CIUDADES),
         "longitude": ",".join(str(c[4]) for c in CIUDADES),
@@ -81,26 +67,25 @@ def consultar_api():
     respuesta = requests.get(URL_API, params=parametros, timeout=30)
     respuesta.raise_for_status()
     datos = respuesta.json()
-    # Con varias coordenadas Open-Meteo responde una LISTA; con una sola, un objeto.
+    # con varias coordenadas la api devuelve una lista
     if isinstance(datos, dict):
         datos = [datos]
     return respuesta.status_code, datos
 
 
 def construir_mensaje(ciudad_info, dato_api, id_ciclo, hora_captura):
-    """Convierte la respuesta de una ciudad en el mensaje JSON que va a Kafka."""
     ciudad, region, zona, lat, lon = ciudad_info
     actual = dato_api.get("current") or {}
     return {
-        "id_ciclo": id_ciclo,                     # identifica la consulta a la API
+        "id_ciclo": id_ciclo,
         "ciudad": ciudad,
         "region": region,
         "zona": zona,
         "orden_ns": [c[0] for c in CIUDADES].index(ciudad) + 1,
         "latitud": lat,
         "longitud": lon,
-        "hora_observacion": actual.get("time"),   # hora local del dato (ej: 2026-11-27T10:15)
-        "hora_captura": hora_captura,             # hora UTC en que el productor consulto
+        "hora_observacion": actual.get("time"),   # hora del dato segun la api
+        "hora_captura": hora_captura,             # cuando lo consultamos (UTC)
         "temperatura_c": actual.get("temperature_2m"),
         "sensacion_termica_c": actual.get("apparent_temperature"),
         "humedad_pct": actual.get("relative_humidity_2m"),
@@ -116,7 +101,7 @@ def crear_productor():
         bootstrap_servers=BROKER,
         key_serializer=lambda clave: clave.encode("utf-8"),
         value_serializer=lambda valor: json.dumps(valor, ensure_ascii=False).encode("utf-8"),
-        acks="all",   # Kafka confirma cuando el mensaje quedo escrito
+        acks="all",
         retries=3,
     )
 
@@ -160,7 +145,7 @@ def main():
             try:
                 total += ejecutar_ciclo(productor, numero)
             except requests.RequestException as error:
-                # Si la API falla, no se cae el productor: se informa y se reintenta en el proximo ciclo
+                # si falla la api seguimos con el siguiente ciclo
                 print("  Error consultando la API:", error)
             if args.ciclos and numero >= args.ciclos:
                 break
